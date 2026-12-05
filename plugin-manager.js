@@ -751,6 +751,21 @@ export function setup(api) {
     color: #f5f5f7;
   }
   .pm-modal-content.wide { width: 560px; }
+  .pm-modal-content.pm-workspace-preview { width: min(860px, calc(100vw - 32px)); display:flex; flex-direction:column; overflow:hidden; }
+  .pm-preview-summary { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+  .pm-preview-summary span, .pm-preview-cap { font-size:11px; padding:5px 8px; border-radius:8px; background:rgba(255,255,255,.07); }
+  .pm-preview-warning { padding:10px 12px; margin-bottom:12px; border-radius:10px; background:rgba(255,149,0,.12); color:#ffcf8a; font-size:12px; line-height:1.45; }
+  .pm-preview-list { overflow:auto; min-height:100px; max-height:min(42vh,420px); border:1px solid rgba(255,255,255,.1); border-radius:12px; }
+  .pm-preview-row { display:grid; grid-template-columns:minmax(150px,1fr) 140px 2fr; gap:10px; align-items:start; padding:10px 12px; border-bottom:1px solid rgba(255,255,255,.08); }
+  .pm-preview-plugin { min-width:0; display:flex; flex-direction:column; gap:3px; overflow-wrap:anywhere; }
+  .pm-preview-plugin small { color:#a1a1a6; font-size:10px; }
+  .pm-preview-trust { font-size:11px; font-weight:650; }
+  .pm-preview-trust.legacy { color:#ffb36b; }
+  .pm-preview-trust.isolated { color:#62d9a4; }
+  .pm-preview-caps { display:flex; flex-wrap:wrap; gap:5px; }
+  .pm-preview-cap { display:flex; gap:4px; align-items:center; color:#d8d8dc; }
+  .pm-preview-backup { margin:14px 0 8px; font-size:12px; color:#d8d8dc; }
+  @media (max-width:650px) { .pm-preview-row { grid-template-columns:1fr; gap:6px; } }
   .pm-modal-title {
     margin: 0 0 18px 0;
     font-size: 20px;
@@ -1246,6 +1261,7 @@ export function setup(api) {
             <p class="pm-view-subtitle">Explore new extensions built by the community.</p>
           </div>
 
+          <button class="pm-btn pm-btn-secondary" data-act="sample-workspaces">Curated Workspaces</button>
           <button class="pm-btn pm-btn-secondary pm-store-refresh-btn" data-act="refresh-community-hard" title="Refresh Community Store">
             ${iconRefresh(14)}
             <span>Refresh</span>
@@ -1255,6 +1271,9 @@ export function setup(api) {
         <div class="pm-toolbar-row">
           <div class="pm-filter-bar" id="community-filter-bar">
             <button class="pm-filter-btn active" data-filter-community="all">All</button>
+            <button class="pm-filter-btn" data-filter-community="starter">Starter Picks</button>
+            <button class="pm-filter-btn" data-filter-community="isolated">Isolated v6</button>
+            <button class="pm-filter-btn" data-filter-community="legacy">Legacy</button>
             <button class="pm-filter-btn" data-filter-community="productivity">Productivity</button>
             <button class="pm-filter-btn" data-filter-community="developer">Developer</button>
             <button class="pm-filter-btn" data-filter-community="utilities">Utilities</button>
@@ -1556,7 +1575,7 @@ export function setup(api) {
           ['Open Plugin Manager', 'Right-click on the board'],
           ['Install Plugins', 'Open Options → Install via URL, or use the Community tab'],
           ['Recovery', 'Use Options → Safe Mode if a plugin causes problems'],
-          ['Privacy', 'Plugins run locally unless their permissions require network access']
+      ['Privacy & trust', 'Legacy plugins have page access; isolated v6 plugins use explicit capability grants']
         ],
         actions: `
           <button class="pm-btn pm-btn-secondary" data-confirm-action="cancel">Later</button>
@@ -1615,7 +1634,7 @@ export function setup(api) {
 
     if (shouldCheck) {
       lastCheckedTime = now;
-      const results = await Promise.all(plugins.map(p => fetchRemoteMeta(getRemoteUrl(p))));
+      const results = await Promise.all(plugins.map(p => fetchRemoteMeta(getRemoteUrl(p), p.id)));
       const freshRegistry = api.registry.getAll();
       let changed = false;
 
@@ -1737,9 +1756,12 @@ export function setup(api) {
     let plugins = [...communityCache];
 
     plugins = plugins.filter(p => {
+      if (communityFilter === 'isolated' && p.executionMode !== 'isolated') return false;
+      if (communityFilter === 'legacy' && p.executionMode === 'isolated') return false;
+      if (communityFilter === 'starter' && !['about', 'notes-widget', 'clock-widget'].includes(p.id)) return false;
       if (communityFilter === 'system' && p.category !== 'system') return false;
       if (communityFilter === 'new' && !isPluginNew(p.date)) return false;
-      if (!['all', 'system', 'new'].includes(communityFilter) && normalizeCategory(p.category) !== communityFilter) return false;
+      if (!['all', 'system', 'new', 'starter', 'isolated', 'legacy'].includes(communityFilter) && normalizeCategory(p.category) !== communityFilter) return false;
 
       if (globalSearch.trim()) {
         const term = globalSearch.toLowerCase().trim();
@@ -1765,7 +1787,7 @@ export function setup(api) {
     const status = p.id === SELF_ID ? 'active' : getPluginStatus(p);
     const displayName = escapeHTML(remoteMeta?.name || p.name || p.id);
     const installedVer = p.version || remoteMeta?.version || p.remoteVersion || null;
-    const hasUpdate = hasPluginUpdate(p, remoteMeta);
+    const hasUpdate = !p.pinnedReleaseId && hasPluginUpdate(p, remoteMeta);
     const iconContent = p.icon || remoteMeta?.icon || getCommunityIcon(p.id) || '📦';
     const iconBg = pickColor(p.id);
     const busy = isBusy(p);
@@ -1774,9 +1796,13 @@ export function setup(api) {
     const trust = getTrustLabel(p);
     const sourceBadge = `<span class="trust-badge">${escapeHTML(trust)}</span>`;
     const versionText = installedVer ? `v${escapeHTML(installedVer)}` : 'Version unknown';
+    const executionBadge = p.executionMode === 'isolated'
+      ? '<span class="plugin-badge badge-system">Isolated v6</span>'
+      : '<span class="plugin-badge badge-risk">Legacy page access</span>';
     const errorHtml = p.error ? `<div class="pm-error-msg" title="${escapeHTML(p.error)}">⚠ ${escapeHTML(p.error)}</div>` : '';
     const crashHtml = Number(p.crashCount || 0) > 0 ? `<span class="plugin-badge badge-risk">${Number(p.crashCount)} issue${Number(p.crashCount) === 1 ? '' : 's'}</span>` : '';
     const updateBadge = hasUpdate ? '<span class="plugin-badge badge-update">Update Available</span>' : '';
+    const pinBadge = p.pinnedReleaseId ? '<span class="plugin-badge badge-system">Pinned</span>' : '';
     const systemBadge = isSystem ? '<span class="plugin-badge badge-system">System</span>' : '';
     const statusBadge = statusBadgeHTML(status, isSystem);
     const visiblePermissions = permissions.filter(permission => permission !== 'system');
@@ -1790,6 +1816,7 @@ export function setup(api) {
           <div class="plugin-name-row">
             <span class="plugin-name">${displayName}</span>
             <span class="plugin-badge badge-disabled">${versionText}</span>
+            ${executionBadge}
           </div>
           <div class="plugin-meta">${escapeHTML(p.id)}</div>
           ${p.description ? `<div class="plugin-desc">${escapeHTML(p.description)}</div>` : ''}
@@ -1798,6 +1825,7 @@ export function setup(api) {
               ${statusBadge}
               ${systemBadge}
               ${updateBadge}
+              ${pinBadge}
               ${incompatible ? '<span class="plugin-badge badge-incompatible">Not Compatible</span>' : ''}
               ${crashHtml}
               ${sourceBadge}
@@ -1828,6 +1856,7 @@ export function setup(api) {
     const category = normalizeCategory(p.category);
     const permissions = normalizePermissions(p.permissions || inferPermissions(p));
     const incompatible = !isCompatible(p.compat);
+    const unsignedCatalog = !p.catalogVerified;
     const isNew = isPluginNew(p.date);
     const isSystem = p.category === 'system';
     const displayVersion = p.version || installedVersion;
@@ -1837,7 +1866,9 @@ export function setup(api) {
       isSystem ? '<span class="plugin-badge badge-system">System</span>' : '',
       isNew ? '<span class="plugin-badge badge-new">New</span>' : '',
       incompatible ? '<span class="plugin-badge badge-incompatible">Not Compatible</span>' : '',
-      !isSystem ? `<span class="trust-badge">${escapeHTML(categoryLabel(category))}</span>` : ''
+      !isSystem ? `<span class="trust-badge">${escapeHTML(categoryLabel(category))}</span>` : '',
+      p.executionMode === 'isolated' && p.integrity ? '<span class="plugin-badge badge-system">Isolated · SHA-256 pinned</span>' : '<span class="plugin-badge badge-risk">Legacy · page access</span>',
+      p.catalogVerified ? '<span class="plugin-badge badge-enabled">Catalog signature verified</span>' : '<span class="plugin-badge badge-risk">Unsigned catalog · install blocked</span>'
     ].filter(Boolean).join('');
 
     const visiblePermissions = permissions.filter(permission => permission !== 'system');
@@ -1873,7 +1904,7 @@ export function setup(api) {
           ${
             isInstalled
               ? `<button class="pm-btn pm-btn-danger" style="width:100%;" data-community-remove="${escapeAttr(p.id)}">Remove</button>`
-              : `<button class="pm-btn pm-btn-primary" style="width:100%;" data-install="${escapeAttr(p.id)}" data-url="${escapeAttr(p.url)}" ${incompatible ? 'disabled title="Not compatible with this Blank Board version"' : ''}>Install</button>`
+              : `<button class="pm-btn pm-btn-primary" style="width:100%;" data-install="${escapeAttr(p.id)}" data-url="${escapeAttr(p.url)}" ${incompatible || unsignedCatalog ? 'disabled' : ''} ${incompatible ? 'title="Not compatible with this Blank Board version"' : unsignedCatalog ? 'title="Catalog signature required"' : ''}>${unsignedCatalog ? 'Unverified' : 'Install'}</button>`
           }
         </div>
       </div>
@@ -1943,6 +1974,13 @@ export function setup(api) {
       e.preventDefault();
       e.stopPropagation();
       await hardRefreshCommunity(btn);
+      return;
+    }
+
+    if (btn.dataset.act === 'sample-workspaces') {
+      e.preventDefault();
+      e.stopPropagation();
+      showCuratedWorkspaces();
       return;
     }
 
@@ -2065,7 +2103,7 @@ export function setup(api) {
 
     try {
       log('pm:reload-start', { id });
-      const ok = await api.reloadPlugin(id);
+      const ok = await api.reloadPlugin(id, { fresh: true });
       if (!ok) throw new Error(readPluginError(id) || 'Plugin reload failed');
       setPluginStatus(id, 'active');
       incrementCrash(id, false);
@@ -2082,7 +2120,7 @@ export function setup(api) {
     const entry = api.registry.getAll().find(p => p.id === id);
     if (!entry) return;
 
-    const metaObj = await fetchRemoteMeta(getRemoteUrl(entry));
+    const metaObj = await fetchRemoteMeta(getRemoteUrl(entry), id);
     if (!metaObj || metaObj.__error) {
       api.notify('Could not check for updates', 'error');
       return;
@@ -2099,7 +2137,7 @@ export function setup(api) {
     renderInstalled();
   }
 
-  async function installCommunityPlugin(id, url, btn) {
+  async function installCommunityPlugin(id, url, btn, manualMeta = null) {
     if (isSafeModeOn()) {
       await showConfirmModal({
         title: 'Safe Mode Is On',
@@ -2113,10 +2151,14 @@ export function setup(api) {
     }
     const community = communityCache.find(p => p.id === id) || {};
     const isManualInstall = !community.id;
-    const remoteMeta = await fetchRemoteMeta(url);
+    const remoteMeta = isManualInstall ? manualMeta : community;
 
-    if (!remoteMeta || remoteMeta.__error) {
-      api.notify('Invalid plugin. Metadata could not be read.', 'error');
+    if (!remoteMeta || !remoteMeta.id || !remoteMeta.name) {
+      api.notify('Plugin details are incomplete.', 'error');
+      return;
+    }
+    if (!isManualInstall && !remoteMeta.catalogVerified) {
+      api.notify('Community installation is blocked until the catalog has a valid signature from a pinned maintainer key.', 'error');
       return;
     }
 
@@ -2133,6 +2175,11 @@ export function setup(api) {
       installedAt: Date.now(),
       trust: community.trust || (isManualInstall ? 'manual' : 'community'),
       permissions: normalizePermissions(remoteMeta.permissions || community.permissions || inferPermissions(community)),
+      executionMode: remoteMeta.executionMode || community.executionMode || 'legacy',
+      apiVersion: remoteMeta.apiVersion || community.apiVersion,
+      integrity: remoteMeta.integrity || community.integrity,
+      releaseId: remoteMeta.releaseId || community.releaseId,
+      grantedCapabilities: [],
       category: community.category || remoteMeta.category || 'utilities'
     };
 
@@ -2153,6 +2200,9 @@ export function setup(api) {
 
     const confirmed = await showInstallConfirm(pluginDef);
     if (!confirmed) return;
+    if (pluginDef.executionMode === 'isolated') {
+      pluginDef.grantedCapabilities = pluginDef.permissions.filter((capability) => capability !== 'ui');
+    }
 
     setButtonBusy(btn, 'Installing…');
 
@@ -2193,16 +2243,27 @@ export function setup(api) {
   async function updatePlugin(id, btn) {
     const entry = api.registry.getAll().find(p => p.id === id);
     if (!entry || isBusy(entry)) return;
+    if (entry.pinnedReleaseId) {
+      api.notify('This release is pinned. Unpin it in plugin details before updating.', 'warning');
+      return;
+    }
+    const previousEntry = { ...entry };
 
     const originalButtonHTML = btn?.innerHTML || null;
     setButtonBusy(btn, `${iconRefresh(14)}<span>Checking…</span>`);
 
-    const updateUrl = getRemoteUrl(entry);
-    const remoteMeta = await fetchRemoteMeta(updateUrl);
+    const currentUrl = getRemoteUrl(entry);
+    const remoteMeta = await fetchRemoteMeta(currentUrl, id);
+    const updateUrl = remoteMeta?.url || currentUrl;
 
     if (!remoteMeta || remoteMeta.__error) {
       resetButton(btn, originalButtonHTML);
       api.notify('Could not read update metadata', 'error');
+      return;
+    }
+    if (!remoteMeta.catalogVerified) {
+      resetButton(btn, originalButtonHTML);
+      api.notify('Updates from an unverified catalog are blocked. Review the catalog signing key configuration.', 'error');
       return;
     }
 
@@ -2223,7 +2284,7 @@ export function setup(api) {
 
     const confirmed = await showConfirmModal({
       title: `Update ${entry.id === SELF_ID ? 'Plugin Manager' : 'Plugin'}?`,
-      message: `${entry.name || id} will update from v${entry.version || 'unknown'} to v${remoteMeta.version || 'latest'}.`,
+      message: `${entry.name || id} will update from v${entry.version || 'unknown'} to v${remoteMeta.version || 'latest'}. Execution mode: ${entry.executionMode || 'legacy'} → ${remoteMeta.executionMode || entry.executionMode || 'legacy'}. Requested capabilities: ${(remoteMeta.permissions || entry.permissions || []).map(permissionLabel).join(', ') || 'none'}. Existing grants are preserved only where the updated release still requests them.`,
       warning: entry.id === SELF_ID
         ? 'Plugin Manager will refresh the board after updating.'
         : 'The plugin will reload automatically after the update.',
@@ -2268,12 +2329,21 @@ export function setup(api) {
         item.name = remoteMeta.name || item.name;
         item.icon = remoteMeta.icon || item.icon;
         item.permissions = normalizePermissions(remoteMeta.permissions || item.permissions || inferPermissions(item));
+        item.executionMode = remoteMeta.executionMode || item.executionMode || 'legacy';
+        if (item.executionMode === 'isolated') {
+          item.apiVersion = remoteMeta.apiVersion;
+          item.integrity = remoteMeta.integrity;
+          item.releaseId = remoteMeta.releaseId;
+          item.grantedCapabilities = (item.grantedCapabilities || []).filter((cap) => item.permissions.includes(cap));
+        }
         item.compat = remoteMeta.compat || item.compat;
         item.updatedAt = Date.now();
+        item.catalogVerified = remoteMeta.catalogVerified === true;
+        item.catalogKeyId = remoteMeta.catalogKeyId || null;
       }
       api.registry.save(reg);
 
-      const ok = await api.reloadPlugin(id);
+      const ok = await api.reloadPlugin(id, { fresh: true, fallbackDefinition: previousEntry });
       if (!ok) throw new Error(readPluginError(id) || 'Plugin update failed while reloading');
       setPluginStatus(id, 'active');
       {
@@ -2310,6 +2380,15 @@ export function setup(api) {
       await refreshUpdatesAfterPluginChange();
       return;
     } catch (err) {
+      const rollbackRegistry = api.registry.getAll();
+      const rollbackEntry = rollbackRegistry.find(p => p.id === id);
+      if (rollbackEntry) {
+        for (const key of ['url', 'version', 'remoteVersion', 'name', 'icon', 'permissions', 'compat', 'updatedAt', 'executionMode', 'apiVersion', 'integrity', 'releaseId', 'grantedCapabilities', 'catalogVerified', 'catalogKeyId']) {
+          if (previousEntry[key] === undefined) delete rollbackEntry[key];
+          else rollbackEntry[key] = previousEntry[key];
+        }
+        api.registry.save(rollbackRegistry);
+      }
       handlePluginFailure(id, err, 'Update failed');
     }
   }
@@ -2468,6 +2547,8 @@ export function setup(api) {
         <h3 class="pm-modal-title">Install Extension</h3>
         <input type="text" id="pm-url" class="pm-input" placeholder="https://source.com/plugin.js">
         <input type="text" id="pm-id" class="pm-input" placeholder="Unique Plugin ID">
+        <input type="text" id="pm-name" class="pm-input" placeholder="Display name">
+        <p class="pm-modal-message">Manual plugins run with page-level access. Only install code from a source you trust.</p>
         <div style="display:flex; gap:10px; margin-top:8px;">
           <button id="pm-cancel" class="pm-btn pm-btn-secondary" style="flex:1">Cancel</button>
           <button id="pm-confirm" class="pm-btn pm-btn-primary" style="flex:1">Continue</button>
@@ -2488,20 +2569,21 @@ export function setup(api) {
       setButtonBusy(confirmBtn, 'Checking…');
 
       try {
-        const remoteMeta = await fetchRemoteMeta(url);
-        if (!remoteMeta || remoteMeta.__error || !remoteMeta.id) {
+        const inputName = overlay.querySelector('#pm-name').value.trim();
+        if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(inputId) || !inputName) {
           resetButton(confirmBtn, 'Continue');
-          return api.notify('Invalid plugin metadata', 'error');
-        }
-
-        if (remoteMeta.id !== inputId) {
-          resetButton(confirmBtn, 'Continue');
-          return api.notify(`ID mismatch: expected "${inputId}", got "${remoteMeta.id}"`, 'error');
+          return api.notify('Enter a valid kebab-case ID and display name.', 'error');
         }
 
         overlay.remove();
 
-        await installCommunityPlugin(inputId, url, null);
+        await installCommunityPlugin(inputId, url, null, {
+          id: inputId,
+          name: inputName,
+          version: '0.0.0',
+          permissions: ['ui'],
+          compat: ''
+        });
       } catch (err) {
         resetButton(confirmBtn, 'Continue');
         api.notify('Install failed', 'error');
@@ -2671,10 +2753,21 @@ export function setup(api) {
         fileInput.onchange = async (event) => {
           const file = event.target.files[0];
           if (file) {
-            const text = await file.text();
-            if (window.blankBoard?.core?.importWorkspace) {
-              await window.blankBoard.core.importWorkspace(text);
-              renderInstalled(true);
+            try {
+              if (file.size > 5_500_000) throw new Error('Workspace file exceeds the 5.5 MB import limit.');
+              const text = await file.text();
+              const core = window.blankBoard?.core;
+              if (!core?.previewWorkspace || !core?.importWorkspace) throw new Error('Workspace preview is unavailable in this core version.');
+              const preview = core.previewWorkspace(text);
+              const decision = await showWorkspacePreview(preview);
+              if (!decision.confirmed) return;
+              if (decision.backup) core.exportWorkspace();
+              const capabilityGrants = {};
+              for (const [pluginId, capabilities] of Object.entries(decision.grants)) capabilityGrants[pluginId] = capabilities;
+              const imported = await core.importWorkspace(text, { capabilityGrants });
+              if (imported) renderInstalled(true);
+            } catch (error) {
+              api.notify(error.message || 'Workspace import could not be prepared', 'error');
             }
           }
         };
@@ -2694,6 +2787,123 @@ export function setup(api) {
     overlay.addEventListener('click', onClick);
     document.addEventListener('keydown', onKeyDown);
     document.documentElement.appendChild(overlay);
+  }
+
+  function showCuratedWorkspaces() {
+    const collections = [
+      { id: 'focus-studio', name: 'Focus Studio', description: 'A calm setup for planning, deep work, and taking intentional breaks.', plugins: ['focus', 'pomodoro-timer', 'daily-planner'] },
+      { id: 'maker-desk', name: 'Maker Desk', description: 'Small utilities for coding, formatting, and quick calculations.', plugins: ['calculator', 'json-formatter', 'base64-tool', 'markdown-previewer'] },
+      { id: 'game-night', name: 'Game Night', description: 'Lightweight randomness, timers, and shared-play helpers.', plugins: ['dice-roller', 'countdown-timer', 'random-quote'] },
+      { id: 'daily-canvas', name: 'Daily Canvas', description: 'A clock, notes, and a gentle timer to make the board feel lived in.', plugins: ['clock-widget', 'notes-widget', 'pomodoro-timer'] }
+    ];
+    const overlay = document.createElement('div');
+    overlay.className = 'pm-modal-overlay';
+    overlay.style.zIndex = '2147483647';
+    overlay.innerHTML = `<div class="pm-modal-content wide"><h3 class="pm-modal-title">Curated Workspaces</h3><p class="pm-modal-message">Explore a ready-made set of community plugins. These starter bundles contain legacy plugins with page-level access; inspect the preview and only proceed if you trust the listed sources.</p><div class="pm-preview-list">${collections.map((collection) => `<div class="pm-preview-row"><div class="pm-preview-plugin"><strong>${escapeHTML(collection.name)}</strong><small>${escapeHTML(collection.description)}</small><small>${collection.plugins.length} plugins · legacy page access</small></div><div class="pm-action-group"><button class="pm-btn pm-btn-secondary" data-workspace-download="${collection.id}">Download</button><button class="pm-btn pm-btn-primary" data-workspace-review="${collection.id}">Review &amp; Import</button></div></div>`).join('')}</div><div class="pm-modal-actions"><button class="pm-btn pm-btn-secondary" data-workspace-close>Close</button></div></div>`;
+    document.documentElement.appendChild(overlay);
+    overlay.querySelector('[data-workspace-close]').onclick = () => overlay.remove();
+
+    function buildBundle(collection) {
+      const plugins = collection.plugins.map((id) => communityCache.find((item) => item.id === id));
+      if (plugins.some((plugin) => !plugin)) throw new Error('Refresh the Community Store before building this workspace.');
+      if (plugins.some((plugin) => !plugin.catalogVerified)) throw new Error('Curated bundles require a catalog signature from a pinned maintainer key.');
+      return {
+        name: collection.name,
+        version: '5.0.0',
+        schemaVersion: 2,
+        exportedAt: new Date().toISOString(),
+        registry: plugins.map((plugin) => ({
+          id: plugin.id, name: plugin.name, url: plugin.url, enabled: true, source: 'registry',
+          version: plugin.version, permissions: plugin.permissions, compat: plugin.compat,
+          category: plugin.category, icon: plugin.icon,
+          ...(plugin.executionMode === 'isolated' ? {
+            executionMode: plugin.executionMode, apiVersion: plugin.apiVersion,
+            releaseId: plugin.releaseId, integrity: plugin.integrity, grantedCapabilities: []
+          } : { executionMode: 'legacy' })
+        })),
+        storageDump: {}
+      };
+    }
+
+    overlay.querySelectorAll('[data-workspace-download]').forEach((button) => {
+      button.onclick = () => {
+        try {
+          const collection = collections.find((item) => item.id === button.dataset.workspaceDownload);
+          const blob = new Blob([JSON.stringify(buildBundle(collection), null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const anchor = document.createElement('a');
+          anchor.href = url;
+          anchor.download = `${collection.id}.blankboard`;
+          anchor.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch (error) { api.notify(error.message, 'error'); }
+      };
+    });
+    overlay.querySelectorAll('[data-workspace-review]').forEach((button) => {
+      button.onclick = async () => {
+        try {
+          const collection = collections.find((item) => item.id === button.dataset.workspaceReview);
+          const bundle = buildBundle(collection);
+          const core = window.blankBoard?.core;
+          const preview = core?.previewWorkspace?.(bundle);
+          if (!preview) throw new Error('Workspace preview is unavailable in this core version.');
+          overlay.remove();
+          const decision = await showWorkspacePreview(preview);
+          if (!decision.confirmed) return;
+          if (decision.backup) core.exportWorkspace();
+          const imported = await core.importWorkspace(bundle, { capabilityGrants: decision.grants });
+          if (imported) api.notify(`${collection.name} is ready to explore.`, 'success');
+          renderInstalled(false);
+        } catch (error) { api.notify(error.message || 'Could not prepare this workspace.', 'error'); }
+      };
+    });
+  }
+
+  function showWorkspacePreview(preview) {
+    return new Promise((resolve) => {
+      const overlay = document.createElement('div');
+      overlay.className = 'pm-modal-overlay';
+      overlay.style.zIndex = '2147483647';
+      const rows = preview.plugins.map((plugin) => {
+        const isolated = plugin.executionMode === 'isolated';
+        const caps = plugin.capabilities.length
+          ? plugin.capabilities.map((capability) => isolated
+            ? `<label class="pm-preview-cap"><input type="checkbox" data-grant-plugin="${escapeAttr(plugin.id)}" data-grant-cap="${escapeAttr(capability)}"> ${escapeHTML(permissionLabel(capability))}</label>`
+            : `<span class="pm-preview-cap">${escapeHTML(permissionLabel(capability))}</span>`).join('')
+          : '<span class="pm-preview-cap">No declared capabilities</span>';
+        return `<div class="pm-preview-row">
+          <div class="pm-preview-plugin"><strong>${escapeHTML(plugin.name)}</strong><small>${escapeHTML(plugin.id)} · ${escapeHTML(plugin.source)} · ${escapeHTML(plugin.origin)}${plugin.catalogKeyId ? ` · key ${escapeHTML(plugin.catalogKeyId)}` : ''} · ${plugin.enabled ? 'enabled' : 'disabled'}</small></div>
+          <div class="pm-preview-trust ${isolated ? 'isolated' : 'legacy'}">${isolated ? `Isolated · ${escapeHTML(plugin.releaseId || 'release unknown')} · sha256:${escapeHTML((plugin.integrity || '').slice(7, 19) || 'missing')}` : 'Legacy · page access'}</div>
+          <div class="pm-preview-caps">${caps}</div>
+        </div>`;
+      }).join('');
+
+      overlay.innerHTML = `<div class="pm-modal-content pm-workspace-preview">
+        <h3 class="pm-modal-title">Review workspace import</h3>
+        <p class="pm-modal-message"><strong>${escapeHTML(preview.name)}</strong> · format ${escapeHTML(preview.version)}</p>
+        <div class="pm-preview-summary">
+          <span><strong>${preview.totalPlugins}</strong> plugins</span><span><strong>${preview.enabledPlugins}</strong> enabled</span>
+          <span><strong>${preview.newPlugins}</strong> new</span><span><strong>${preview.removedPlugins}</strong> removed</span>
+          <span><strong>${preview.storageEntries}</strong> storage entries</span><span><strong>${Math.ceil(preview.storageBytes / 1024)}</strong> KB data</span>
+        </div>
+        <div class="pm-preview-warning">Legacy plugins run with page-level access. Isolated plugins run sandboxed with selected capabilities; artifact digests are checked before execution. Digests do not authenticate publishers.</div>
+        <div class="pm-preview-list">${rows}</div>
+        <label class="pm-preview-backup"><input id="pm-preview-backup-check" type="checkbox" checked> Download a backup of the current workspace before replacing it</label>
+        <div class="pm-modal-actions"><button class="pm-btn pm-btn-secondary" data-preview-cancel>Cancel</button><button class="pm-btn pm-btn-primary" data-preview-confirm>Back up &amp; import</button></div>
+      </div>`;
+
+      function close(result) { overlay.remove(); resolve(result); }
+      overlay.querySelector('[data-preview-cancel]').onclick = () => close({ confirmed: false, grants: {} });
+      overlay.querySelector('[data-preview-confirm]').onclick = () => {
+        const grants = {};
+        overlay.querySelectorAll('[data-grant-plugin]:checked').forEach((input) => {
+          (grants[input.dataset.grantPlugin] ||= []).push(input.dataset.grantCap);
+        });
+        close({ confirmed: true, backup: overlay.querySelector('#pm-preview-backup-check').checked, grants });
+      };
+      overlay.addEventListener('click', (event) => { if (event.target === overlay) close({ confirmed: false, grants: {} }); });
+      document.documentElement.appendChild(overlay);
+    });
   }
 
   function getRegisteredOptionActions() {
@@ -2785,10 +2995,14 @@ export function setup(api) {
 
     const result = await showConfirmModal({
       title: `Install “${pluginDef.name || pluginDef.id}”?`,
-      message: `This plugin wants access to:\n${permissionList}`,
-      warning: getTrustLabel(pluginDef) === 'Manual URL'
-        ? 'Manual URL plugins can run code from outside the community store. Install only if you trust the source.'
-        : 'Install only plugins from sources you trust.',
+      message: pluginDef.executionMode === 'isolated'
+        ? `This isolated v6 plugin requests:\n${permissionList}\n\nConfirm to grant these capabilities. You can revoke them later in plugin details.`
+        : `This legacy plugin declares these permissions:\n${permissionList}\n\nLegacy plugins run in the board page; these declarations do not confine their access.`,
+      warning: pluginDef.executionMode === 'isolated'
+        ? 'The release digest will be checked before execution. A matching digest verifies bytes, not publisher identity or benign behavior.'
+        : getTrustLabel(pluginDef) === 'Manual URL'
+        ? 'Manual URL plugins run directly from an external source with page-level access. Install only if you trust the source.'
+        : 'Plugins execute in the board page and may access page data or make network requests. Install only if you trust the publisher.',
       confirmText: 'Install',
       cancelText: 'Cancel',
       danger: false
@@ -2912,9 +3126,15 @@ export function setup(api) {
       ['Remote Version', p.remoteVersion || remoteMeta.version || 'Unknown'],
       ['Author', p.author || 'Unknown'],
       ['Source', getTrustLabel(p)],
+      ['Catalog Signature', p.catalogVerified ? `Signed by catalog key: ${p.catalogKeyId || 'unknown'}` : 'No verified catalog provenance'],
       ['Category', categoryLabel(normalizeCategory(p.category))],
       ['Compatibility', p.compat || remoteMeta.compat || 'Not declared'],
       ['Permissions', permissions.map(permissionLabel).join(', ') || 'Basic UI'],
+      ['Execution', p.executionMode === 'isolated' ? 'Isolated v6 capability sandbox' : 'Legacy same-page code'],
+      ['Release', p.releaseId || 'Unpinned legacy release'],
+      ['Integrity', p.integrity || 'No artifact digest'],
+      ['Pinned Release', p.pinnedReleaseId || 'Not pinned'],
+      ['Granted Capabilities', (p.grantedCapabilities || []).map(permissionLabel).join(', ') || 'None'],
       ['Storage Used', estimatePluginStorage(id)],
       ['Installed URL', getRemoteUrl(p) || p.url || 'Unknown'],
       ['Last Error', p.error || 'None']
@@ -2925,12 +3145,83 @@ export function setup(api) {
       subtitle: p.description || 'Plugin details and safety information.',
       rows: details,
       actions: `
+        <button class="pm-btn pm-btn-secondary" data-confirm-action="manage-releases">Release History</button>
+        ${p.executionMode === 'isolated' ? '<button class="pm-btn pm-btn-primary" data-confirm-action="manage-capabilities">Manage Capabilities</button>' : ''}
         <button class="pm-btn pm-btn-secondary" data-confirm-action="whats-new">What’s New</button>
         <button class="pm-btn pm-btn-secondary" data-confirm-action="cancel">Close</button>
       `,
       onAction: async (action) => {
         if (action === 'whats-new') showWhatsNewModal(id);
+        if (action === 'manage-capabilities') await showCapabilityManager(id);
+        if (action === 'manage-releases') await showReleaseManager(id);
       }
+    });
+  }
+
+  async function showCapabilityManager(id) {
+    const entry = api.registry.getAll().find((item) => item.id === id);
+    if (!entry || entry.executionMode !== 'isolated') return;
+    const capabilities = (entry.permissions || []).filter((capability) => capability !== 'ui');
+    const granted = new Set(entry.grantedCapabilities || []);
+    const overlay = document.createElement('div');
+    overlay.className = 'pm-modal-overlay';
+    overlay.style.zIndex = '2147483647';
+    overlay.innerHTML = `<div class="pm-modal-content"><h3 class="pm-modal-title">Capabilities for ${escapeHTML(entry.name || id)}</h3><p class="pm-modal-message">Revoking a capability takes effect immediately after reload.</p><div style="display:grid;gap:10px">${capabilities.map((capability) => `<label class="pm-preview-backup"><input type="checkbox" data-capability="${escapeAttr(capability)}" ${granted.has(capability) ? 'checked' : ''}> ${escapeHTML(permissionLabel(capability))}</label>`).join('') || '<span>No elevated capabilities requested.</span>'}</div><div class="pm-modal-actions"><button class="pm-btn pm-btn-secondary" data-cap-cancel>Cancel</button><button class="pm-btn pm-btn-primary" data-cap-save>Save &amp; Reload</button></div></div>`;
+    document.documentElement.appendChild(overlay);
+    overlay.querySelector('[data-cap-cancel]').onclick = () => overlay.remove();
+    overlay.querySelector('[data-cap-save]').onclick = async () => {
+      const grants = [...overlay.querySelectorAll('[data-capability]:checked')].map((input) => input.dataset.capability);
+      overlay.remove();
+      const registry = api.registry.getAll();
+      const current = registry.find((item) => item.id === id);
+      if (!current) return;
+      current.grantedCapabilities = grants;
+      api.registry.save(registry);
+      if (current.enabled === false) {
+        api.notify('Capabilities saved. They will take effect the next time this plugin is enabled.', 'success');
+        renderInstalled(false);
+        return;
+      }
+      const ok = await api.reloadPlugin(id);
+      api.notify(ok ? 'Capabilities updated and enforced.' : 'Capabilities saved, but the plugin did not reload.', ok ? 'success' : 'error');
+      renderInstalled(false);
+    };
+  }
+
+  async function showReleaseManager(id) {
+    const entry = api.registry.getAll().find((item) => item.id === id);
+    if (!entry) return;
+    const currentReleaseId = entry.releaseId || entry.version;
+    const history = api.getPluginReleaseHistory?.(id) || [];
+    const overlay = document.createElement('div');
+    overlay.className = 'pm-modal-overlay';
+    overlay.style.zIndex = '2147483647';
+    overlay.innerHTML = `<div class="pm-modal-content wide"><h3 class="pm-modal-title">Release history · ${escapeHTML(entry.name || id)}</h3><p class="pm-modal-message">Pinning prevents catalog updates from replacing this release. Rollback restores the saved manifest and verifies isolated artifacts against their digest.</p><div class="pm-preview-list">${history.map((release) => { const restoreAvailable = release.executionMode === 'isolated' || Boolean(release.cachedLegacyCodeKey) || release.url !== entry.url; return `<div class="pm-preview-row"><div class="pm-preview-plugin"><strong>${escapeHTML(release.version || release.releaseId)}</strong><small>${escapeHTML(release.releaseId)} · ${escapeHTML(release.executionMode || 'legacy')} · ${new Date(release.recordedAt).toLocaleString()}</small></div><div>${release.integrity ? `sha256:${escapeHTML(release.integrity.slice(7, 19))}` : 'Legacy, unpinned bytes'}</div><div>${release.releaseId === currentReleaseId ? '<span class="plugin-badge badge-enabled">Current</span>' : restoreAvailable ? `<button class="pm-btn pm-btn-secondary" data-release-rollback="${escapeAttr(release.releaseId)}">Restore</button>` : '<span class="plugin-badge badge-disabled">No saved code snapshot</span>'}</div></div>`; }).join('') || '<p class="pm-modal-message">No releases have been recorded yet.</p>'}</div><div class="pm-modal-actions"><button class="pm-btn pm-btn-secondary" data-release-pin>${entry.pinnedReleaseId === currentReleaseId ? 'Unpin current release' : 'Pin current release'}</button><button class="pm-btn pm-btn-secondary" data-release-close>Close</button></div></div>`;
+    document.documentElement.appendChild(overlay);
+    overlay.querySelector('[data-release-close]').onclick = () => overlay.remove();
+    overlay.querySelector('[data-release-pin]').onclick = () => {
+      const ok = entry.pinnedReleaseId === currentReleaseId
+        ? api.unpinPluginRelease?.(id)
+        : api.pinPluginRelease?.(id, currentReleaseId);
+      overlay.remove();
+      api.notify(ok ? (entry.pinnedReleaseId === currentReleaseId ? 'Release unpinned.' : 'Current release pinned.') : 'Could not update release pin.', ok ? 'success' : 'error');
+      renderInstalled(false);
+    };
+    overlay.querySelectorAll('[data-release-rollback]').forEach((button) => {
+      button.onclick = async () => {
+        const releaseId = button.dataset.releaseRollback;
+        const confirm = await showConfirmModal({
+          title: 'Restore this release?',
+          message: `Restore ${releaseId} and pin it to prevent an automatic update?`,
+          warning: 'The release must still be available from its recorded URL or verified cache.',
+          confirmText: 'Restore release', cancelText: 'Cancel', danger: false
+        });
+        if (!confirm.confirmed) return;
+        overlay.remove();
+        const ok = await api.rollbackPluginRelease?.(id, releaseId);
+        api.notify(ok ? 'Release restored and pinned.' : 'Release could not be restored.', ok ? 'success' : 'error');
+        renderInstalled(false);
+      };
     });
   }
 
@@ -2944,7 +3235,11 @@ export function setup(api) {
       ['Category', categoryLabel(normalizeCategory(p.category))],
       ['Compatibility', p.compat || 'Not declared'],
       ['Permissions', permissions.map(permissionLabel).join(', ') || 'Basic UI'],
+      ['Execution', p.executionMode === 'isolated' ? 'Isolated v6 capability sandbox' : 'Legacy page access'],
+      ['Release', p.releaseId || 'No immutable release ID'],
+      ['Integrity', p.integrity || 'No pinned artifact digest'],
       ['Source', 'Community Store'],
+      ['Catalog Signature', p.catalogVerified ? `Signed by catalog key: ${p.catalogKeyId || 'unknown'}` : 'Unverified; catalog installation is blocked'],
       ['URL', p.url || 'Unknown']
     ];
 
@@ -3210,10 +3505,26 @@ export function setup(api) {
   // ─────────────────────────────────────────────
 
   function normalizeCommunityPayload(data) {
-    if (Array.isArray(data)) return data;
-    if (Array.isArray(data?.plugins)) return data.plugins;
-    if (Array.isArray(data?.items)) return data.items;
-    return [];
+    const rawItems = Array.isArray(data) ? data : Array.isArray(data?.plugins) ? data.plugins : Array.isArray(data?.items) ? data.items : [];
+    return rawItems.map((item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+      const id = String(item.id || '').trim();
+      const name = String(item.name || '').trim();
+      let parsedUrl;
+      try { parsedUrl = new URL(item.url); } catch {}
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || !name || name.length > 120 || !parsedUrl || parsedUrl.protocol !== 'https:' || !/\.js$/i.test(parsedUrl.pathname)) return null;
+      const executionMode = item.executionMode === 'isolated' ? 'isolated' : item.executionMode === 'legacy' ? 'legacy' : undefined;
+      if (executionMode === 'isolated' && (item.apiVersion !== 6 || !item.releaseId || !/^sha256-[A-Za-z0-9+/]{43}=$/.test(item.integrity || '') || !Array.isArray(item.permissions))) return null;
+      return {
+        ...item,
+        id, name, url: parsedUrl.href, ...(executionMode ? { executionMode } : {}),
+        permissions: Array.isArray(item.permissions) ? [...new Set(item.permissions.filter((value) => typeof value === 'string').slice(0, 20))] : [],
+        author: String(item.author || 'Unknown').slice(0, 120),
+        description: String(item.description || '').slice(0, 1000),
+        version: String(item.version || '').slice(0, 64),
+        compat: String(item.compat || '').slice(0, 128)
+      };
+    }).filter(Boolean).slice(0, 1000);
   }
 
   function loadCommunityFromCache() {
@@ -3223,7 +3534,7 @@ export function setup(api) {
       const items = normalizeCommunityPayload(cached);
 
       if (items.length) {
-        communityCache = items;
+        communityCache = items.map((item) => ({ ...item, catalogVerified: false, catalogKeyId: null }));
         lastCommunityCacheTime = Number(cached?.time || 0);
         return true;
       }
@@ -3250,17 +3561,35 @@ export function setup(api) {
         const res = await fetch(url, {
           method: 'GET',
           cache: hard ? 'reload' : 'default',
-          mode: 'cors'
+          mode: 'cors',
+          credentials: 'omit',
+          redirect: 'error',
+          referrerPolicy: 'no-referrer'
         });
 
         if (!res.ok) {
           throw new Error(`Community HTTP ${res.status}`);
         }
 
-        const data = await res.json();
+        const rawBytes = await res.arrayBuffer();
+        const rawText = new TextDecoder('utf-8', { fatal: true }).decode(rawBytes);
+        const data = JSON.parse(rawText);
         const items = normalizeCommunityPayload(data);
+        const signatureUrl = baseUrl.replace(/plugins\.json(?:\?.*)?$/i, 'plugins.signature.json');
+        let catalogVerified = false;
+        let catalogKeyId = null;
+        try {
+          const signatureResponse = await fetch(signatureUrl, { method: 'GET', cache: hard ? 'reload' : 'default', mode: 'cors', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' });
+          if (signatureResponse.ok) {
+            const signature = await signatureResponse.json();
+            catalogVerified = await api.verifyPluginCatalog?.(rawBytes, signature) === true;
+            if (catalogVerified) catalogKeyId = signature.keyId;
+          }
+        } catch (signatureError) {
+          console.warn('[Plugin Manager] Catalog signature unavailable or invalid:', signatureError);
+        }
 
-        communityCache = items;
+        communityCache = items.map((item) => ({ ...item, catalogVerified, catalogKeyId }));
         lastCommunityCacheTime = Date.now();
 
         localStorage.setItem(COMMUNITY_CACHE_KEY, JSON.stringify({
@@ -3334,20 +3663,11 @@ export function setup(api) {
     }
   }
 
-  async function fetchRemoteMeta(url) {
-    if (!url || url.startsWith('blob:') || url.startsWith('data:')) return null;
-
-    try {
-      const res = await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now());
-      if (!res.ok) return { __error: true, status: res.status };
-      const code = await res.text();
-      const metaMatch = code.match(/export const meta\s*=\s*(\{[\s\S]*?\})(?:;|$)/);
-      if (!metaMatch) return null;
-      return new Function(`return ${metaMatch[1]}`)();
-    } catch (e) {
-      console.error('Fetch failed for:', url, e);
-      return { __error: true, message: e.message };
-    }
+  async function fetchRemoteMeta(url, pluginId) {
+    if (!url || !pluginId || url.startsWith('blob:') || url.startsWith('data:')) return null;
+    // Plugin metadata must come from the JSON registry, never by evaluating fetched plugin source.
+    const item = communityCache.find((plugin) => plugin.id === pluginId);
+    return item ? { ...item } : { __error: true, message: 'No catalog manifest is available for this plugin.' };
   }
 
   async function checkForUpdatesFromButton(btn) {
@@ -3527,6 +3847,8 @@ export function setup(api) {
   }
 
   function hasPluginUpdate(entry = {}, remoteMeta = null) {
+    if (entry.executionMode === 'isolated' && remoteMeta?.executionMode === 'isolated' &&
+        (remoteMeta.releaseId !== entry.releaseId || remoteMeta.integrity !== entry.integrity)) return true;
     const installed = normalizeVersionLabel(entry.version || '0.0.0');
     const remote = normalizeVersionLabel(remoteMeta?.version || entry.remoteVersion || '');
 
@@ -3549,11 +3871,23 @@ export function setup(api) {
   function isCompatible(range) {
     if (!range) return true;
     const normalized = String(range).trim();
-    const match = normalized.match(/^>=\s*([0-9]+(?:\.[0-9]+){0,2})/);
-    if (match) return compareVersions(CORE_VERSION, match[1]) >= 0;
-    const exact = normalized.match(/^([0-9]+(?:\.[0-9]+){0,2})$/);
-    if (exact) return compareVersions(CORE_VERSION, exact[1]) === 0;
-    return true;
+    const current = CORE_VERSION.split('.').map((part) => parseInt(part, 10) || 0);
+    const matches = normalized.match(/(>=|>|<=|<|=|\^|~)?\s*([0-9]+(?:\.[0-9]+){0,2})/g);
+    if (!matches || matches.join(' ').replace(/\s+/g, ' ').trim() !== normalized.replace(/\s+/g, ' ').trim()) return false;
+    return matches.every((term) => {
+      const parsed = term.trim().match(/^(>=|>|<=|<|=|\^|~)?\s*([0-9]+(?:\.[0-9]+){0,2})$/);
+      if (!parsed) return false;
+      const operator = parsed[1] || '=';
+      const target = parsed[2].split('.').map((part) => parseInt(part, 10) || 0);
+      const comparison = compareVersions(CORE_VERSION, parsed[2]);
+      if (operator === '>=') return comparison >= 0;
+      if (operator === '>') return comparison > 0;
+      if (operator === '<=') return comparison <= 0;
+      if (operator === '<') return comparison < 0;
+      if (operator === '^') return comparison >= 0 && current[0] === target[0];
+      if (operator === '~') return comparison >= 0 && current[0] === target[0] && current[1] === target[1];
+      return comparison === 0;
+    });
   }
 
   function normalizePermissions(perms = []) {
@@ -3589,7 +3923,7 @@ export function setup(api) {
   }
 
   function permissionBadgeHTML(permission) {
-    const risky = ['network', 'globalCSS', 'registry', 'system', 'rawBoard', 'modifyOthers', 'moveOthers'].includes(permission);
+    const risky = ['network', 'clipboard', 'events', 'messaging', 'globalCSS', 'registry', 'system', 'rawBoard', 'modifyOthers', 'moveOthers'].includes(permission);
     return `<span class="perm-badge ${risky ? 'risky' : ''}">${escapeHTML(permissionLabel(permission))}</span>`;
   }
 
@@ -3599,6 +3933,8 @@ export function setup(api) {
       storage: 'Storage',
       network: 'Network',
       clipboard: 'Clipboard',
+      events: 'Board Resize Events',
+      messaging: 'Plugin Messaging',
       globalCSS: 'Global CSS',
       'global-css': 'Global CSS',
       registry: 'Registry',
@@ -3673,7 +4009,7 @@ export function setup(api) {
 
   function iconHTML(icon, alt) {
     const value = String(icon || '📦');
-    if (value.startsWith('http://') || value.startsWith('https://')) {
+    if (value.startsWith('https://')) {
       return `<img src="${escapeAttr(value)}" alt="${escapeAttr(alt)}" style="width:100%;height:100%;border-radius:10px;object-fit:cover;">`;
     }
     return escapeHTML(value);

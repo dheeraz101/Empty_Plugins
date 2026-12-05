@@ -55,6 +55,15 @@ const SNAPSHOT_KEY = 'rb_snapshots';
 const TRACKED_KEY  = 'rb_tracked';
 const MAX_TRACKED  = 10;
 
+function escapeHTML(value = '') {
+  return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+}
+
+function escapeAttr(value = '') {
+  return escapeHTML(value).replaceAll('`', '&#096;');
+}
+
 
 function loadSnapshots() { try { return JSON.parse(localStorage.getItem(SNAPSHOT_KEY) || '{}'); } catch { return {}; } }
 function saveSnapshots(o) { try { localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(o)); } catch(e) { console.error('[Rollback] quota?', e); } }
@@ -93,9 +102,8 @@ async function fetchCode(url) {
 
 
 function parseVersionFromCode(code) {
-  const m = code.match(/export const meta\s*=\s*(\{[\s\S]*?\})(?:;|$)/);
-  if (!m) return null;
-  try { return (new Function('return ' + m[1])()).version || null; } catch { return null; }
+  const match = code.match(/export const meta\s*=\s*\{[\s\S]*?\bversion\s*:\s*(['"])([^'"\r\n]{1,64})\1/);
+  return match?.[2] || null;
 }
 
 
@@ -460,21 +468,21 @@ function openMainPopup(api) {
               return `<div class="rb-row-tracked">
                 <div class="rb-row-tracked-header">
                   <div class="rb-tracked-icon"></div>
-                  <div style="flex:1;min-width:0"><div class="rb-pname">${p.name||p.id}</div><div class="rb-pid">${p.id}${p.version?' \u00B7 v'+p.version:''}${isRolledBack?' \u00B7 rolled back':''}</div></div>
-                  ${snap ? `<span class="rb-snap-badge ok">\u2713 v${snapVer||'?'}</span>` : `<span class="rb-snap-badge nil">No snapshot</span>`}
+                  <div style="flex:1;min-width:0"><div class="rb-pname">${escapeHTML(p.name||p.id)}</div><div class="rb-pid">${escapeHTML(p.id)}${p.version?' \u00B7 v'+escapeHTML(p.version):''}${isRolledBack?' \u00B7 rolled back':''}</div></div>
+                  ${snap ? `<span class="rb-snap-badge ok">\u2713 v${escapeHTML(snapVer||'?')}</span>` : `<span class="rb-snap-badge nil">No snapshot</span>`}
                 </div>
                 <div class="rb-tracked-actions">
-                <button class="rb-act-regen" data-regen="${p.id}" title="Regenerate snapshot${snapDate ? ' · ' + snapDate : ''}">
+                <button class="rb-act-regen" data-regen="${escapeAttr(p.id)}" title="Regenerate snapshot${snapDate ? ' · ' + escapeAttr(snapDate) : ''}">
                   ${iconSnapshotRefresh()}
-                  <span>Regenerate${snapDate ? ' · ' + snapDate : ''}</span>
+                  <span>Regenerate${snapDate ? ' · ' + escapeHTML(snapDate) : ''}</span>
                 </button>
 
-                <button class="rb-act-del" data-delsnap="${p.id}" ${!snap ? 'disabled style="opacity:0.38"' : ''} title="Delete snapshot">
+                <button class="rb-act-del" data-delsnap="${escapeAttr(p.id)}" ${!snap ? 'disabled style="opacity:0.38"' : ''} title="Delete snapshot">
                   ${iconTrashMini()}
                   <span>Delete</span>
                 </button>
 
-                <button class="rb-act-stop" data-stoptrack="${p.id}" title="Stop tracking this plugin">
+                <button class="rb-act-stop" data-stoptrack="${escapeAttr(p.id)}" title="Stop tracking this plugin">
                   ${iconStopTracking()}
                   <span>Stop Tracking</span>
                 </button>                
@@ -485,9 +493,9 @@ function openMainPopup(api) {
             ${untrackedPlugins.map(p => {
               const sel = newlySelected.has(p.id);
               const dis = !sel && atLimit;
-              return `<div class="rb-row-untracked ${sel?'rb-sel':''} ${dis?'rb-dis':''}" data-addtrack="${p.id}">
+              return `<div class="rb-row-untracked ${sel?'rb-sel':''} ${dis?'rb-dis':''}" data-addtrack="${escapeAttr(p.id)}">
                 <div class="rb-chk"><div class="rb-dot"></div></div>
-                <div style="flex:1;min-width:0"><div class="rb-pname">${p.name||p.id}</div><div class="rb-pid">${p.id}${p.version?' \u00B7 v'+p.version:''}</div></div>
+                <div style="flex:1;min-width:0"><div class="rb-pname">${escapeHTML(p.name||p.id)}</div><div class="rb-pid">${escapeHTML(p.id)}${p.version?' \u00B7 v'+escapeHTML(p.version):''}</div></div>
               </div>`;
             }).join('')}` : ''}
           ${eligible.length===0?'<div style="text-align:center;color:#8e8e93;padding:24px;font-size:14px">No eligible plugins.</div>':''}
@@ -584,10 +592,10 @@ function openRollbackConfirm(api, pluginId) {
   const overlay = document.createElement('div');
   overlay.className = 'rb-overlay';
   overlay.innerHTML = `<div class="rb-modal">
-    <h3 class="rb-title">Revert ${entry.name||pluginId}</h3><div class="rb-hr"></div>
-    <div style="font-size:14px;margin-bottom:4px"><span class="rb-ver-old">v${currentVer}</span><span class="rb-ver-arrow">\u2192</span><span class="rb-ver-new">v${snapVer}</span></div>
-    <p class="rb-confirm-desc">This will replace the current version with <strong>v${snapVer}</strong> and reload the plugin.<br><br><span style="color:#ff9500;font-size:13px">\u26A0\uFE0F The snapshot stays locked. Open <strong>Manage Snapshots</strong> to regenerate.</span></p>
-    <div class="rb-footer"><button class="rb-btn-cancel" id="rb-cf-cancel">Cancel</button><button class="rb-btn-warn" id="rb-cf-ok">Revert to v${snapVer}</button></div>
+    <h3 class="rb-title">Revert ${escapeHTML(entry.name||pluginId)}</h3><div class="rb-hr"></div>
+    <div style="font-size:14px;margin-bottom:4px"><span class="rb-ver-old">v${escapeHTML(currentVer)}</span><span class="rb-ver-arrow">\u2192</span><span class="rb-ver-new">v${escapeHTML(snapVer)}</span></div>
+    <p class="rb-confirm-desc">This will replace the current version with <strong>v${escapeHTML(snapVer)}</strong> and reload the plugin.<br><br><span style="color:#ff9500;font-size:13px">\u26A0\uFE0F The snapshot stays locked. Open <strong>Manage Snapshots</strong> to regenerate.</span></p>
+    <div class="rb-footer"><button class="rb-btn-cancel" id="rb-cf-cancel">Cancel</button><button class="rb-btn-warn" id="rb-cf-ok">Revert to v${escapeHTML(snapVer)}</button></div>
   </div>`;
   document.documentElement.appendChild(overlay);
   overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });

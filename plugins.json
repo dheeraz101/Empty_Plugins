@@ -1,20 +1,24 @@
 [
   {
     "id": "about",
-    "name": "About",
-    "url": "https://raw.githubusercontent.com/dheeraz101/Empty_Plugins/refs/heads/main/About.js",
+    "name": "About Blank Board",
+    "url": "https://raw.githubusercontent.com/dheeraz101/Empty_Plugins/refs/heads/main/releases/about/1.0.0/About.js",
     "author": "Empty",
-    "description": "A friendly about widget to get you started with Blank Board.",
+    "description": "A sandboxed introduction to Blank Board and its plugin-powered workspace.",
     "icon": "👋",
     "date": "2026-04-05",
     "category": "utilities",
     "permissions": [
       "ui"
     ],
-    "compat": ">=4.0.0",
+    "executionMode": "isolated",
+    "apiVersion": 6,
+    "releaseId": "about@1.0.0",
+    "integrity": "sha256-rvGF8iJkLrR2gdqgn4jY3ec/XHBBXMgi3eOAhAqVScQ=",
+    "compat": ">=5.0.0",
     "trust": "community",
     "changelog": "https://github.com/dheeraz101/Empty_Plugins/releases",
-    "version": "0.4.6"
+    "version": "1.0.0"
   },
   {
     "id": "layout-engine",
