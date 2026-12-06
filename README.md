@@ -28,7 +28,7 @@
 
 ### 1. Install a Plugin
 
-Open **Empty** and navigate to **Settings → Plugins**, then paste the registry URL: https://raw.githubusercontent.com/dheeraz101/Empty_Plugins/main/plugins.json
+Open **Blank Board**, right-click the board to open the **Plugin Manager**, then use the **Discovery** tab. The registry URL is: https://raw.githubusercontent.com/dheeraz101/Empty_Plugins/main/plugins.json
 
 Browse the catalog. Community installs and updates are enabled only after the catalog signature validates against a public key pinned in the core. Manual URL installation remains a separate high-trust path.
 
@@ -40,7 +40,7 @@ Browse the catalog. Community installs and updates are enabled only after the ca
 - Catalog signatures authenticate the catalog publisher/key, not each plugin author or the safety of plugin code. Digests verify bytes, not publisher identity.
 - Legacy v4/v5 plugins run with page-level access; their permission labels do not confine arbitrary JavaScript.
 
-Signing instructions and key utilities live in the Blank Board [SDK](../SDK/README.md). Keep private signing keys outside this repository. Until the board core pins the maintainer public key and the sidecar is published, the catalog remains view-only and manager install/update buttons are intentionally blocked.
+Signing instructions and key utilities live in the Blank Board [SDK](../SDK/README.md). Keep private signing keys outside this repository. The maintainer public key is pinned in the board core and the signature sidecar is published with the catalog, so manager install and update actions require a valid catalog signature.
 
 ### 2. Build Your Own
 

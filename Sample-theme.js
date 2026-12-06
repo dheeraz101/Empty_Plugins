@@ -4,8 +4,8 @@ let panel = null;
 let styleEl = null;
 
 export const meta = {
-  id: 'theme-plugin',
-  name: 'Theme Manager',
+  id: 'sample-theme',
+  name: 'Sample Theme',
   version: '4.0.0',
   compat: '>=3.3.0'
 };
