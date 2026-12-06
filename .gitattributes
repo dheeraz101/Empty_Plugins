@@ -1,0 +1,3 @@
+# The catalog signature covers exact bytes: keep line endings stable.
+plugins.json text eol=lf
+plugins.signature.json text eol=lf
